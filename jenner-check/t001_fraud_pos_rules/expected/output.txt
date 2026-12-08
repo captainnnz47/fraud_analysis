@@ -1,0 +1,51 @@
+                                                   The Jenner System               16:32 Tuesday, December 8, 2026     1
+
+product  Txn_type
+-------------------
+ATM      Withdrawal
+POS      Purchase
+
+                                                   The Jenner System               16:32 Tuesday, December 8, 2026     2
+
+decision
+--------
+Approve
+Decline
+
+                                                   The Jenner System               16:32 Tuesday, December 8, 2026     3
+
+fraud
+-----
+No
+Yes
+
+                                                   The Jenner System               16:32 Tuesday, December 8, 2026     4
+
+cty
+--------------------
+Markham
+North York Ctr
+North Yrko
+Toronto
+
+                                                   The Jenner System               16:32 Tuesday, December 8, 2026     5
+
+     MCC
+--------
+    2314
+    2600
+    3300
+    4408
+    6011
+    6237
+    6845
+    7055
+    9202
+
+                                                   The Jenner System               16:32 Tuesday, December 8, 2026     6
+
+City_New
+--------------------
+Markham
+North York
+Toronto

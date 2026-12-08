@@ -1,0 +1,242 @@
+1          /* cap input rows for the captured run */
+2          options obs=100;
+NOTE: Option OBS changed to 100.
+3
+4          /* stand-in for the original disk.txn_data_v9 (26 MB, not shipped): a small generated sample with the same columns */
+5          libname disk '.';
+NOTE: Library DISK assigned path=..
+6          data disk.txn_data_v9;
+7            length txn_id 8 card_num 8 product $4 Txn_type $10 decision $8 fraud $3 cty $20 MCC 8 amount 8 timestamp 8;
+8            format timestamp datetime20.;
+9            txn_id = 0;
+10           /* card 1001: ten grocery purchases, 8 hours apart, from 30APR2020 (inside the rule's training window) */
+11           do k = 0 to 9;
+12             txn_id + 1; card_num = 1001; product = 'POS'; Txn_type = 'Purchase'; decision = 'Approve'; fraud = 'Yes';
+13             cty = 'North Yrko'; MCC = 7055; amount = 120 + k;
+14             timestamp = dhms(mdy(4,30,2020),8,0,0) + k*8*3600; output;
+15           end;
+16           /* card 1003: eight grocery purchases, 6 hours apart, from 05MAY2020 (validation period) */
+17           do k = 0 to 7;
+18             txn_id + 1; card_num = 1003; product = 'POS'; Txn_type = 'Purchase'; decision = 'Approve'; fraud = ifc(k>=5,'No','Yes');
+19             cty = 'North York Ctr'; MCC = 7055; amount = 110 + k;
+20             timestamp = dhms(mdy(5,5,2020),0,0,0) + k*6*3600; output;
+21           end;
+22           /* card 1002: other merchants and channels */
+23           do k = 0 to 7;
+24             txn_id + 1; card_num = 1002; product = ifc(mod(k,2)=0,'POS','ATM'); Txn_type = ifc(mod(k,2)=0,'Purchase','Withdrawal');
+25             decision = ifc(mod(k,3)=0,'Decline','Approve'); fraud = 'No';
+26             cty = ifc(mod(k,2)=0,'Toronto','Markham');
+27             MCC = choosen(k+1, 6011, 2314, 2600, 3300, 4408, 6237, 6845, 9202);
+28             amount = 25 + k*10;
+29             timestamp = dhms(mdy(5,1,2020),12,0,0) + k*12*3600; output;
+30           end;
+31           drop k;
+32         run;
+NOTE: DATA DISK.TXN_DATA_V9
+
+
+NOTE: The data set DISK.TXN_DATA_V9 has 26 observations and 10 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+33
+34         Libname disk '.';
+NOTE: Library DISK assigned path=..
+35
+36         proc sql;
+37         create table Txn_Data as
+38         select * from disk.txn_data_v9;
+39         quit;
+NOTE: PROC SQL 
+
+NOTE: Table WORK.TXN_DATA created, with 26 rows and 10 columns.
+NOTE: PROC SQL statement used.
+40
+41         /*Use to distinct to overiew data*/
+42         proc sql;
+43         select distinct product, Txn_type from Txn_Data;
+44         select distinct decision from Txn_Data;
+45         select distinct fraud from Txn_Data;
+46         select distinct cty from Txn_Data;
+47         select distinct MCC from Txn_Data;
+48         quit;
+NOTE: PROC SQL 
+
+NOTE: PROC SQL statement used.
+49
+50
+51         /* use case when to rename MCC*/
+52         proc sql;
+53         create table data_list_mcc as
+54         select *, case
+55         when MCC = 7055 then 'Grocery'
+56         when MCC = 6011 then 'Transportation'
+57         when MCC = 2314 then 'Financial'
+58         when MCC = 2600 then 'Tax Service'
+59         when MCC = 3300 then 'Hospitals'
+60         when MCC = 4408 then 'Schools'
+61         when MCC = 6237 then 'Automobile'
+62         when MCC = 6845 then 'Travel'
+63         when MCC = 9202 then 'Household Appliance Stores'
+64         else 'None' end as MCC_Desc
+65         from Txn_Data;
+66         quit;
+NOTE: PROC SQL 
+
+NOTE: Table WORK.DATA_LIST_MCC created, with 26 rows and 11 columns.
+NOTE: PROC SQL statement used.
+67
+68
+69         proc sql;
+70         create table clean_data as
+71         select a.*, case
+72         when cty = 'North Yrko' then 'North York'
+73         when substr(cty,1,10) = 'North York' then 'North York'
+74         else cty end as City_New
+75         from data_list_mcc as a ;
+76         quit;
+NOTE: PROC SQL 
+
+NOTE: Table WORK.CLEAN_DATA created, with 26 rows and 12 columns.
+NOTE: PROC SQL statement used.
+77
+78         proc sql;
+79         select distinct City_New from clean_data;
+80         quit;
+NOTE: PROC SQL 
+
+NOTE: PROC SQL statement used.
+81
+82
+83         /* Calcualte fraud count and dollar grouped by different City and MCC */
+84         proc sql;
+85         create table summary as
+86         select City_New as City,MCC_desc, count(*) as Fraud_count format=6.0, sum(amount) as Fraud_amount format=dollar9.
+87         from clean_data
+88         WHERE FRAUD = 'Yes' and product = 'POS'
+89         group by City_New, MCC_desc
+90         having count(*)>10
+91
+92         order by calculated fraud_count desc;
+93         ;
+94         quit;
+NOTE: PROC SQL 
+
+NOTE: Table WORK.SUMMARY created, with 1 rows and 4 columns.
+NOTE: PROC SQL statement used.
+95
+96
+97
+98
+99         /* POS Rule Analysis*/
+100        /* Extract Grocery data */
+101        proc sql;
+102        create table Grocery as
+103        select * from clean_data
+104        where MCC_desc = 'Grocery';
+105        quit;
+NOTE: PROC SQL 
+
+NOTE: Table WORK.GROCERY created, with 18 rows and 12 columns.
+NOTE: PROC SQL statement used.
+106
+107
+108        /* Self_join to calculate accmulative amount for selected amount */
+109        proc sql;
+110        create table t1 as
+111        /* select a.txn_id, b.txn_id as txn_id_b, b.amount */
+112        select a.*, b.txn_id as txn_id_b, b.amount
+113        from Grocery a, Grocery b
+114        where a.card_num = b.card_num
+115        and a.timestamp >= b.timestamp
+116        and a.timestamp - b.timestamp <24*5*3600;
+117        quit;
+NOTE: PROC SQL 
+
+WARNING: Variable amount already exists on file WORK.T1.
+NOTE: Table WORK.T1 created, with 91 rows and 13 columns.
+NOTE: PROC SQL statement used.
+118
+119        proc sql;
+120        create table t2 as
+121        select a.txn_id, count(*) as count_deple_pos, sum(a.amount) as total_deple_pos
+122        from t1 a
+123        group by a.txn_id;
+124        quit;
+NOTE: PROC SQL 
+
+NOTE: Table WORK.T2 created, with 18 rows and 3 columns.
+NOTE: PROC SQL statement used.
+125
+126        proc sql;
+127        create table analysis1 as
+128        select a.*, b.count_deple_pos, b.total_deple_pos
+129        from Grocery a left join t2 b
+130        on a.txn_id=b.txn_id;
+131        quit;
+NOTE: PROC SQL 
+
+NOTE: Table WORK.ANALYSIS1 created, with 18 rows and 14 columns.
+NOTE: PROC SQL statement used.
+132
+133
+134        /* Generate Rule with training dataset */
+135        Proc sql;
+136        create table alert as
+137        select * from analysis1
+138        where count_deple_pos>=8 and total_deple_pos>=800 and
+139        decision = 'Approve' and
+140        datepart(timestamp) >= input('20200430',yymmdd8.) and
+141        datepart(timestamp) <= input('20200504',yymmdd8.);
+142        quit;
+NOTE: PROC SQL 
+
+NOTE: Table WORK.ALERT created, with 3 rows and 14 columns.
+NOTE: PROC SQL statement used.
+143
+144        /* Rule performance */
+145        proc sql;
+146        create table perform as
+147        select count(*) as alert,
+148        count(distinct datepart(timestamp)) as days,
+149        sum(case when fraud = 'No' then 1 else 0 end) as legit,
+150        sum(case when fraud = 'Yes' then 1 else 0 end) as fraud,
+151        sum(case when fraud = 'Yes' then amount else 0 end) as benefit,
+152        calculated alert/calculated fraud as hit_rate format=5.2
+153        from alert;
+154        quit;
+NOTE: PROC SQL 
+
+NOTE: Table WORK.PERFORM created, with 1 rows and 6 columns.
+NOTE: PROC SQL statement used.
+155
+156
+157        /* Validation */
+158        Proc sql;
+159        create table alert_val as
+160        select * from analysis1
+161        where count_deple_pos>=8 and total_deple_pos>=800 and
+162        decision = 'Approve' and
+163        datepart(timestamp) > input('20200504',yymmdd8.);
+164        quit;
+NOTE: PROC SQL 
+
+NOTE: Table WORK.ALERT_VAL created, with 1 rows and 14 columns.
+NOTE: PROC SQL statement used.
+165
+166        proc sql;
+167        create table validation as
+168        select count(*) as alert,
+169        count(distinct datepart(timestamp)) as days,
+170        sum(case when fraud = 'No' then 1 else 0 end) as legit,
+171        sum(case when fraud = 'Yes' then 1 else 0 end) as fraud,
+172        sum(case when fraud = 'Yes' then amount else 0 end) as benefit,
+173        calculated alert/calculated fraud as hit_rate format=5.2
+174        from alert_val;
+175        quit;
+NOTE: PROC SQL 
+
+NOTE: Table WORK.VALIDATION created, with 1 rows and 6 columns.
+NOTE: PROC SQL statement used.
+176
+177
