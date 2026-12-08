@@ -1,0 +1,7 @@
+{
+  "bundle": "t001_fraud_pos_rules",
+  "source_file": "fraud_analysis.sas",
+  "source_blob_sha": "0909cc28f5c5b42f1b6b05284bf8ef198c3a253a",
+  "source_commit": "7d55757201c29e4432ec268ca9c24b02f7b1e180",
+  "notes": "Whole fraud_analysis.sas; only the libname path is relative and autoexec.sas generates a 26-row stand-in for disk.txn_data_v9 (the 26 MB sas7bdat is not uploaded)."
+}
